@@ -98,10 +98,6 @@ public final class RequestSpecifications {
     };
   }
 
-  /**
-   * Mirrors {@code VisitRiskCalculator}: LOW short-circuits first,
-   * then HIGH, otherwise MEDIUM.
-   */
   private static Predicate riskPredicate(Root<VisitRequest> root,
       CriteriaBuilder cb, VisitRisk wanted, LocalDate today) {
     Predicate low = cb.or(

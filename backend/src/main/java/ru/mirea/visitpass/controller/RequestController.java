@@ -151,10 +151,6 @@ public class RequestController {
         "guestCount", "guestCount").get(sort);
   }
 
-  // Manual role check: SecurityConfig is owned by another module and must not
-  // be touched, so @PreAuthorize cannot be enabled from here. The hierarchy
-  // ADMIN > OPERATOR > VIEWER (see SecurityConfig.roleHierarchy) is
-  // expanded explicitly below.
   private static void requireAny(String... allowed) {
     Authentication auth =
         SecurityContextHolder.getContext().getAuthentication();

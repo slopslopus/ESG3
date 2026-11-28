@@ -1,6 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- widen KR1 surrogate keys to BIGINT for JPA Long @Id (V1/V2 stay verbatim KR1) --
 ALTER TABLE employees ALTER COLUMN id TYPE BIGINT;
 ALTER TABLE visitors ALTER COLUMN id TYPE BIGINT;
 ALTER TABLE visit_requests ALTER COLUMN id TYPE BIGINT;
@@ -8,7 +7,6 @@ ALTER TABLE visit_requests ALTER COLUMN visitor_id TYPE BIGINT;
 ALTER TABLE visit_requests ALTER COLUMN host_id TYPE BIGINT;
 
 
--- extensions of visit_requests (KR1 already has created_at) --
 ALTER TABLE visit_requests
     ADD COLUMN uuid UUID,
     ADD COLUMN request_code VARCHAR(20),
@@ -20,7 +18,6 @@ ALTER TABLE visit_requests
 
 CREATE SEQUENCE visit_request_code_seq START 13;
 
--- backfill existing rows: VR-000001..VR-000012 in id order --
 WITH numbered AS (
     SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn
     FROM visit_requests
@@ -53,7 +50,6 @@ ALTER TABLE visit_requests ADD CONSTRAINT uq_visit_requests_request_code UNIQUE 
 ALTER TABLE visit_requests ADD CONSTRAINT ck_visit_requests_guest_count
     CHECK (guest_count BETWEEN 1 AND 50);
 
--- extensions of employees --
 ALTER TABLE employees
     ADD COLUMN uuid UUID,
     ADD COLUMN active BOOLEAN;
@@ -68,7 +64,6 @@ ALTER TABLE employees
 
 ALTER TABLE employees ADD CONSTRAINT uq_employees_uuid UNIQUE (uuid);
 
--- new tables (users first: visit_notes references it) --
 CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     uuid UUID NOT NULL UNIQUE,
@@ -132,7 +127,6 @@ CREATE TABLE audit_events (
     correlation_id VARCHAR(36)
 );
 
--- indexes (spec 2.3) --
 CREATE INDEX idx_visit_requests_status ON visit_requests(status);
 CREATE INDEX idx_visit_requests_visit_date ON visit_requests(visit_date);
 CREATE INDEX idx_visit_requests_archived ON visit_requests(archived);

@@ -70,10 +70,6 @@ public class RequestService {
     this.audits = audits;
   }
 
-  /**
-   * Lists requests. Computed {@code risk} is filtered in the database
-   * query, so totals stay correct across pages.
-   */
   @Transactional(readOnly = true)
   public Page<RequestResponse> list(RequestFilter filter, Pageable pageable) {
     Page<VisitRequest> page =
@@ -89,12 +85,6 @@ public class RequestService {
     return toResponse(findByUuid(uuid));
   }
 
-  /**
-   * Creates a request. {@code tags == null} means "no tags" (empty set).
-   * passNumber is never accepted from clients — it is assigned
-   * server-side from {@code pass_number_seq} when the resulting status
-   * requires it (ISSUED/COMPLETED).
-   */
   @Transactional
   public RequestResponse create(CreateRequestDto dto) {
     VisitStatus status = parseStatus(dto.getStatus(), VisitStatus.SUBMITTED);
@@ -129,13 +119,6 @@ public class RequestService {
     return toResponse(saved);
   }
 
-  /**
-   * Updates a request. {@code tags == null} leaves tags unchanged
-   * (PUT without tags must not wipe them); a non-null set replaces them.
-   * passNumber is never accepted from clients — it is assigned
-   * server-side from {@code pass_number_seq} on first transition to
-   * ISSUED/COMPLETED.
-   */
   @Transactional
   public RequestResponse update(UUID uuid, UpdateRequestDto dto) {
     VisitRequest entity = findByUuid(uuid);

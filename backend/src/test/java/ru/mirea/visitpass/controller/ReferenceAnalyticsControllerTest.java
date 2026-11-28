@@ -117,10 +117,8 @@ class ReferenceAnalyticsControllerTest {
     Visitor v2 = visitors.save(visitor("Jane Visitor"));
 
     LocalDate today = LocalDate.now();
-    // 2 COMPLETED in the past (LOW risk: past + completed)
     request(v1, hostA, VisitStatus.COMPLETED, today.minusDays(5), 1, false, false);
     request(v2, hostA, VisitStatus.COMPLETED, today.minusDays(3), 2, false, true);
-    // 1 SUBMITTED future with escort+3 guests (HIGH risk)
     request(v1, hostB, VisitStatus.SUBMITTED, today.plusDays(10), 3, true, false);
   }
 
@@ -197,10 +195,6 @@ class ReferenceAnalyticsControllerTest {
   @Test
   @WithMockUser(roles = "VIEWER")
   void analyticsSummary() throws Exception {
-    // Controlled seed: total=3, archived=1 (COMPLETED past, inactive),
-    // active=2: 1 COMPLETED past (LOW) + 1 SUBMITTED escort+3 (HIGH).
-    // escortCount=1, avgGuestCount=(1+3)/2=2.0,
-    // byStatus={COMPLETED:1,SUBMITTED:1}, byRisk={LOW:1,HIGH:1}.
     mockMvc.perform(get("/api/analytics/summary"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.total").value(3))

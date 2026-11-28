@@ -63,9 +63,6 @@ public class NoteController {
     return ResponseEntity.noContent().build();
   }
 
-
-  // Manual role check in the style of RequestController: SecurityConfig is
-  // owned by another module, so @PreAuthorize is not enabled from here.
   private static void requireAny(String... allowed) {
     Authentication auth =
         SecurityContextHolder.getContext().getAuthentication();
