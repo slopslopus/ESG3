@@ -1,0 +1,14 @@
+CREATE INDEX idx_visit_requests_status ON visit_requests(status);
+CREATE INDEX idx_visit_requests_visit_date ON visit_requests(visit_date);
+CREATE INDEX idx_visit_requests_archived ON visit_requests(archived);
+CREATE INDEX idx_visit_requests_host ON visit_requests(host_id);
+CREATE INDEX idx_visit_requests_guest_count ON visit_requests(guest_count);
+CREATE INDEX idx_audit_events_user ON audit_events(user_id);
+CREATE INDEX idx_audit_events_created ON audit_events(created_at);
+CREATE INDEX idx_audit_events_type ON audit_events(event_type);
+CREATE INDEX idx_visit_notes_request ON visit_notes(request_id);
+CREATE INDEX idx_visit_request_tags_tag ON visit_request_tags(tag_id);
+CREATE INDEX idx_refresh_sessions_user ON refresh_sessions(user_id);
+CREATE INDEX idx_visit_notes_author ON visit_notes(author_id);
+CREATE INDEX idx_refresh_sessions_expires ON refresh_sessions(expires_at);
+CREATE INDEX idx_audit_events_entity_uuid ON audit_events(entity_uuid);

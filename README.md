@@ -31,7 +31,7 @@ cd backend && ./start-compose.sh
 
 ## Миграции
 
-`V1__kr1_schema.sql` содержит `DROP TABLE IF EXISTS ...` для `visit_requests`, `visitors` и `employees`: эти дропы выполняются один раз через Flyway при первом старте на пустой базе и больше не повторяются.
+Три файла: `V1__schema.sql` (все таблицы, ограничения, сиквенсы), `V2__seed.sql` (демо-данные + выравнивание сиквенсов), `V3__indexes.sql` (индексы поиска).
 
 ## Тесты
 
