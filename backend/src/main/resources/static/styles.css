@@ -26,8 +26,6 @@ tr.archived td { color: var(--muted); }
 @media (max-width: 480px) {
   main { padding: 8px; }
   table { font-size: 12px; }
-  th:nth-child(n+5), td:nth-child(n+5) { display: none; }
-  #reqTable th:nth-child(n+5), #reqTable td:nth-child(n+5) { display: table-cell; }
 }
 [hidden] { display: none !important; }
 .muted { color: var(--muted); }
@@ -46,3 +44,6 @@ tr.archived td { color: var(--muted); }
 .modal input { width: 100%; }
 .modal .btn-block { width: 100%; margin-top: 8px; }
 .modal button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.table-wrap { overflow-x: auto; max-width: 100%; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

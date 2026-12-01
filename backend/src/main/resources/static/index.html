@@ -12,9 +12,9 @@
   <button id="logoutBtn" hidden>Выйти</button>
   <button id="changePwBtn" hidden>Сменить пароль</button>
 </header>
-<div id="changePwOverlay" hidden>
+<div id="changePwOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="changePwTitle">
   <div class="modal">
-    <h3>Смена пароля</h3>
+    <h3 id="changePwTitle">Смена пароля</h3>
     <form id="changePwLoggedForm">
       <label>Старый пароль <input name="oldPassword" type="password" required></label>
       <label>Новый пароль <input name="newPassword" type="password" required minlength="8"></label>
@@ -93,17 +93,20 @@
       <button type="submit">Применить</button>
       <button type="button" id="reqExportBtn">Экспорт CSV</button>
     </form>
+    <p id="reqInfo" class="ok" role="status" aria-live="polite"></p>
     <div id="bulkBar" data-role-op="1" hidden>
       <button data-bulk="ARCHIVE">Архивировать выбранные</button>
       <button data-bulk="RESTORE">Восстановить выбранные</button>
       <button id="bulkStatusBtn">Сменить статус…</button>
-      <button id="bulkTagBtn">Тег…</button>
+      <button id="bulkTagBtn" hidden>Тег…</button>
+      <button id="bulkTagAddBtn">Добавить тег…</button>
+      <button id="bulkTagRemoveBtn">Убрать тег…</button>
       <button id="newReqBtn">+ Новая заявка</button>
     </div>
-    <table id="reqTable"><thead><tr>
+    <div class="table-wrap"><table id="reqTable"><thead><tr>
       <th><input type="checkbox" id="bulkAll"></th><th>Код</th><th>Посетитель</th>
       <th>Принимающий</th><th>Дата</th><th>Статус</th><th>Гости</th><th>Риск</th><th></th>
-    </tr></thead><tbody></tbody></table>
+    </tr></thead><tbody></tbody></table></div>
     <div id="reqPager"><button id="reqPrev">Назад</button><span id="reqPageInfo"></span><button id="reqNext">Далее</button></div>
     <p id="reqError" class="error"></p>
   </section>
@@ -136,6 +139,7 @@
       <button type="button" id="cardRestore">Восстановить</button>
       <button type="button" id="cardDeletePerm" data-role="ADMIN">Удалить навсегда</button>
     </form>
+    <p id="cardInfo" class="ok" role="status" aria-live="polite"></p>
     <h3>Заметки</h3>
     <ul id="notesList"></ul>
     <form id="noteForm" data-role-op="1">
@@ -149,9 +153,9 @@
   <section id="screen-employees" class="screen" hidden>
     <h2>Сотрудники</h2>
     <label><input type="checkbox" id="empActiveOnly" checked> только активные</label>
-    <table id="empTable"><thead><tr>
+    <div class="table-wrap"><table id="empTable"><thead><tr>
       <th>UUID</th><th>ФИО</th><th>Департамент</th><th>Роль</th><th>Active</th><th data-role="ADMIN"></th>
-    </tr></thead><tbody></tbody></table>
+    </tr></thead><tbody></tbody></table></div>
     <form id="empForm" data-role="ADMIN">
       <h3>Новый / правка сотрудника</h3>
       <input name="id" type="hidden">
@@ -160,6 +164,7 @@
       <select name="role"><option>SECURITY</option><option>HR</option><option>IT</option>
         <option>FINANCE</option><option>SALES</option><option>OTHER</option></select>
       <button type="submit">Сохранить</button>
+      <button type="button" id="empNewBtn">Новый</button>
     </form>
     <p id="empError" class="error"></p>
   </section>
@@ -173,7 +178,7 @@
       <button type="submit">Проверить</button>
     </form>
     <p id="csvPreviewInfo"></p>
-    <table id="csvErrTable" hidden><thead><tr><th>row</th><th>field</th><th>message</th></tr></thead><tbody></tbody></table>
+    <div class="table-wrap"><table id="csvErrTable" hidden><thead><tr><th>row</th><th>field</th><th>message</th></tr></thead><tbody></tbody></table></div>
     <h3>Применение</h3>
     <form id="csvApplyForm">
       <input type="file" name="file" accept=".csv,text/csv" required>
@@ -194,9 +199,10 @@
 
   <section id="screen-users" class="screen" hidden>
     <h2>Пользователи (ADMIN)</h2>
-    <table id="usersTable"><thead><tr>
+    <div class="table-wrap"><table id="usersTable"><thead><tr>
       <th>UUID</th><th>Email</th><th>Имя</th><th>Роли</th><th>Active</th><th>Смена пароля</th><th></th>
-    </tr></thead><tbody></tbody></table>
+    </tr></thead><tbody></tbody></table></div>
+    <div><label>Размер <select id="usersSize"><option>20</option><option>50</option><option>100</option></select></label></div>
     <div id="usersPager"><button id="usersPrev">Назад</button><span id="usersPageInfo"></span><button id="usersNext">Далее</button></div>
     <form id="userForm">
       <h3>Новый / правка пользователя</h3>
@@ -208,6 +214,7 @@
       <label><input type="checkbox" name="ADMIN"> ADMIN</label>
       <label>Активен <input type="checkbox" name="active" checked></label>
       <button type="submit">Сохранить (новый — с временным паролем)</button>
+      <button type="button" id="userNewBtn">Новый</button>
     </form>
     <p id="usersTempPw" class="ok"></p>
     <p id="usersError" class="error"></p>
@@ -222,9 +229,9 @@
       <select name="size"><option>20</option><option>50</option><option>100</option></select>
       <button type="submit">Применить</button>
     </form>
-    <table id="auditTable"><thead><tr>
+    <div class="table-wrap"><table id="auditTable"><thead><tr>
       <th>Время</th><th>Тип</th><th>Сущность</th><th>UUID</th><th>Описание</th><th>Пользователь</th><th>Correlation</th>
-    </tr></thead><tbody></tbody></table>
+    </tr></thead><tbody></tbody></table></div>
     <div id="auditPager"><button id="auditPrev">Назад</button><span id="auditPageInfo"></span><button id="auditNext">Далее</button></div>
     <p id="auditError" class="error"></p>
   </section>
