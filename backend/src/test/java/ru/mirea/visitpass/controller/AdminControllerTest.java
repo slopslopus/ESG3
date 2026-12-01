@@ -21,6 +21,7 @@ import ru.mirea.visitpass.service.PasswordPolicy;
 
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -353,4 +354,134 @@ class AdminControllerTest {
     event.setCreatedAt(createdAt);
     auditEvents.save(event);
   }
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void updateUserDemotingLastAdminIsBadRequest() throws Exception {
+    UserAccount admin = users.findByEmail(adminEmail).orElseThrow();
+    mockMvc.perform(put("/api/admin/users/" + admin.getUuid())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("roles", Set.of("OPERATOR")))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message",
+            containsString("last active ADMIN")));
+    mockMvc.perform(put("/api/admin/users/" + admin.getUuid())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("active", false))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message",
+            containsString("last active ADMIN")));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void updateUserDemoteAllowedWhenAnotherActiveAdminExists() throws Exception {
+    UserAccount second = users.save(account(
+        "admin2-" + UUID.randomUUID() + "@example.com",
+        "Second", EnumSet.of(UserRole.ADMIN), true));
+    UserAccount first = users.findByEmail(adminEmail).orElseThrow();
+    mockMvc.perform(put("/api/admin/users/" + first.getUuid())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("roles", Set.of("OPERATOR")))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.roles[0]").value("OPERATOR"));
+    assertTrue(users.findByUuid(second.getUuid()).orElseThrow().isActive());
+  }
+
+  @Test
+  void updateUserSelfDemoteAndDeactivateIsBadRequest() throws Exception {
+    users.save(account("other-" + UUID.randomUUID() + "@example.com",
+        "Other", EnumSet.of(UserRole.ADMIN), true));
+    UserAccount admin = users.findByEmail(adminEmail).orElseThrow();
+    String login = mockMvc.perform(post("/api/auth/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("email", adminEmail, "password", "OldPass123"))))
+        .andExpect(status().isOk())
+        .andReturn().getResponse().getContentAsString();
+    String access = objectMapper.readTree(login).get("accessToken").asText();
+    mockMvc.perform(put("/api/admin/users/" + admin.getUuid())
+            .header("Authorization", "Bearer " + access)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("roles", Set.of("OPERATOR")))))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message", containsString("your own ADMIN role")));
+    mockMvc.perform(put("/api/admin/users/" + admin.getUuid())
+            .header("Authorization", "Bearer " + access)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("active", false))))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message", containsString("your own account")));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void emailsAreNormalizedToLowercase() throws Exception {
+    String mixed = "Op-" + UUID.randomUUID() + "@Example.COM";
+    String created = mockMvc.perform(post("/api/admin/users")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(Map.of(
+                "email", mixed,
+                "name", "Operator",
+                "roles", Set.of("OPERATOR")))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.email")
+            .value(mixed.toLowerCase(Locale.ROOT)))
+        .andReturn().getResponse().getContentAsString();
+    assertTrue(users.findByEmail(mixed.toLowerCase(Locale.ROOT)).isPresent());
+
+    UserAccount target = users
+        .findByEmail(mixed.toLowerCase(Locale.ROOT)).orElseThrow();
+    String renamed = "Renamed-" + UUID.randomUUID() + "@Example.COM";
+    mockMvc.perform(put("/api/admin/users/" + target.getUuid())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("email", renamed))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.email")
+            .value(renamed.toLowerCase(Locale.ROOT)));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void updateUserRejectsNullRoleElement() throws Exception {
+    UserAccount target = users.findByEmail(adminEmail).orElseThrow();
+    mockMvc.perform(put("/api/admin/users/" + target.getUuid())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"roles\":[null]}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message", containsString("Role must not be null")));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
+  void listUsersSupportsExplicitPagingAndSort() throws Exception {
+    mockMvc.perform(get("/api/admin/users")
+            .param("page", "0")
+            .param("size", "10")
+            .param("sort", "email"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content").isArray())
+        .andExpect(jsonPath("$.totalElements").value(1));
+    mockMvc.perform(get("/api/admin/users")
+            .param("sort", "name")
+            .param("dir", "desc"))
+        .andExpect(status().isOk());
+    mockMvc.perform(get("/api/admin/users")
+            .param("sort", "passwordHash"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message", containsString("Unknown sort field")));
+    mockMvc.perform(get("/api/admin/users")
+            .param("size", "101"))
+        .andExpect(status().isBadRequest());
+  }
+
 }

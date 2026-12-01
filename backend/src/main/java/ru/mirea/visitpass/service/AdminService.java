@@ -20,6 +20,7 @@ import ru.mirea.visitpass.filter.AuditSpecifications;
 import ru.mirea.visitpass.repository.AuditEventRepository;
 import ru.mirea.visitpass.repository.UserAccountRepository;
 
+import java.util.Locale;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -39,15 +40,17 @@ public class AdminService {
   private final AuditEventRepository auditEvents;
   private final PasswordEncoder passwordEncoder;
   private final AuditService audits;
+  private final RefreshTokenService refreshTokens;
   private final SecureRandom random = new SecureRandom();
 
   public AdminService(UserAccountRepository users,
       AuditEventRepository auditEvents, PasswordEncoder passwordEncoder,
-      AuditService audits) {
+      AuditService audits, RefreshTokenService refreshTokens) {
     this.users = users;
     this.auditEvents = auditEvents;
     this.passwordEncoder = passwordEncoder;
     this.audits = audits;
+    this.refreshTokens = refreshTokens;
   }
 
   @Transactional(readOnly = true)
@@ -58,14 +61,15 @@ public class AdminService {
 
   @Transactional
   public CreateUserResponse createUser(CreateUserDto dto) {
-    if (users.findByEmail(dto.email()).isPresent()) {
+    String email = normalizeEmail(dto.email());
+    if (users.findByEmail(email).isPresent()) {
       throw new IllegalArgumentException("Email already exists");
     }
     Set<UserRole> roles = parseRoles(dto.roles());
     String temporaryPassword = generateTemporaryPassword();
     UserAccount user = new UserAccount();
     user.setUuid(UUID.randomUUID());
-    user.setEmail(dto.email());
+    user.setEmail(email);
     user.setName(dto.name());
     user.setPasswordHash(passwordEncoder.encode(temporaryPassword));
     user.setActive(true);
@@ -82,20 +86,29 @@ public class AdminService {
   }
 
   @Transactional
-  public UserResponse updateUser(UUID id, UpdateUserDto dto) {
+  public UserResponse updateUser(UUID id, UpdateUserDto dto, UUID callerUuid) {
     UserAccount user = users.findByUuid(id)
         .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    Set<UserRole> newRoles =
+        dto.roles() == null ? null : parseRoles(dto.roles());
+    guardLastAdmin(user, newRoles, dto.active());
+    guardSelf(user, id, callerUuid, newRoles, dto.active());
     if (dto.name() != null) {
       user.setName(dto.name());
     }
-    if (dto.email() != null && !dto.email().equals(user.getEmail())) {
-      if (users.findByEmail(dto.email()).isPresent()) {
-        throw new IllegalArgumentException("Email already exists");
+    if (dto.email() != null) {
+      String normalized = normalizeEmail(dto.email());
+      String current = user.getEmail() == null ? null
+          : normalizeEmail(user.getEmail());
+      if (!normalized.equals(current)) {
+        if (users.findByEmail(normalized).isPresent()) {
+          throw new IllegalArgumentException("Email already exists");
+        }
+        user.setEmail(normalized);
       }
-      user.setEmail(dto.email());
     }
-    if (dto.roles() != null) {
-      user.setRoles(parseRoles(dto.roles()));
+    if (newRoles != null) {
+      user.setRoles(newRoles);
     }
     if (dto.active() != null) {
       user.setActive(dto.active());
@@ -113,7 +126,10 @@ public class AdminService {
     String temporaryPassword = generateTemporaryPassword();
     user.setPasswordHash(passwordEncoder.encode(temporaryPassword));
     user.setMustChangePassword(true);
+    user.setFailedAttempts(0);
+    user.setLockedUntil(null);
     users.save(user);
+    refreshTokens.revokeAll(user);
     audits.record("USER_PASSWORD_RESET", "USER", user.getUuid(),
         "Password reset for user " + user.getEmail());
     return new ResetPasswordResponse(temporaryPassword);
@@ -153,14 +169,52 @@ public class AdminService {
     if (names == null || names.isEmpty()) {
       throw new IllegalArgumentException("At least one role is required");
     }
+    if (names.stream().anyMatch(name -> name == null)) {
+      throw new IllegalArgumentException("Role must not be null");
+    }
     try {
       return names.stream()
-          .map(String::toUpperCase)
+          .map(name -> name.trim().toUpperCase(Locale.ROOT))
           .map(UserRole::valueOf)
           .collect(Collectors.toCollection(() -> EnumSet.noneOf(UserRole.class)));
     } catch (IllegalArgumentException ex) {
       throw new IllegalArgumentException("Unknown role: " + names);
     }
+  }
+
+  private void guardLastAdmin(UserAccount user, Set<UserRole> newRoles,
+      Boolean newActive) {
+    boolean demotes = newRoles != null
+        && user.getRoles().contains(UserRole.ADMIN)
+        && !newRoles.contains(UserRole.ADMIN);
+    boolean deactivates = Boolean.FALSE.equals(newActive) && user.isActive();
+    if (!demotes && !deactivates) {
+      return;
+    }
+    boolean anotherActiveAdmin = users.findAll().stream()
+        .anyMatch(other -> !other.getUuid().equals(user.getUuid())
+            && other.isActive() && other.getRoles().contains(UserRole.ADMIN));
+    if (!anotherActiveAdmin) {
+      throw new IllegalArgumentException("Cannot remove the last active ADMIN");
+    }
+  }
+
+  private void guardSelf(UserAccount user, UUID id, UUID callerUuid,
+      Set<UserRole> newRoles, Boolean newActive) {
+    if (callerUuid == null || !callerUuid.equals(id)) {
+      return;
+    }
+    if (newRoles != null && user.getRoles().contains(UserRole.ADMIN)
+        && !newRoles.contains(UserRole.ADMIN)) {
+      throw new IllegalArgumentException("Cannot remove your own ADMIN role");
+    }
+    if (Boolean.FALSE.equals(newActive)) {
+      throw new IllegalArgumentException("Cannot deactivate your own account");
+    }
+  }
+
+  private static String normalizeEmail(String email) {
+    return email.trim().toLowerCase(Locale.ROOT);
   }
 
   private String generateTemporaryPassword() {

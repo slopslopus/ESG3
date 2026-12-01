@@ -20,6 +20,7 @@ import ru.mirea.visitpass.repository.AuditEventRepository;
 import ru.mirea.visitpass.repository.RefreshSessionRepository;
 import ru.mirea.visitpass.repository.UserAccountRepository;
 
+import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -441,4 +443,122 @@ class AuthControllerTest {
     assertTrue(types.contains("AUTH_LOGIN"));
     assertTrue(types.contains("AUTH_LOGOUT"));
   }
+  @Test
+  void loginNormalizesIdentifierCaseAndWhitespace() throws Exception {
+    mockMvc.perform(post("/api/auth/login")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("email", "  ADMIN@TEST  ", "password", PASSWORD))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.user.email").value("admin@test"));
+  }
+
+  @Test
+  void resetPasswordRevokesSessionsAndClearsLockout() throws Exception {
+    JsonNode login = loginBody("oper@test", PASSWORD);
+    String staleRefresh = login.get("refreshToken").asText();
+    UserAccount oper = users.findByEmail("oper@test").orElseThrow();
+    oper.setFailedAttempts(5);
+    oper.setLockedUntil(LocalDateTime.now().plusMinutes(15));
+    users.saveAndFlush(oper);
+
+    JsonNode adminLogin = loginBody("admin@test", PASSWORD);
+    MvcResult result = mockMvc.perform(
+            post("/api/admin/users/" + oper.getUuid() + "/reset-password")
+                .header("Authorization",
+                    "Bearer " + adminLogin.get("accessToken").asText()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.temporaryPassword").isNotEmpty())
+        .andReturn();
+    String temporaryPassword = objectMapper
+        .readTree(result.getResponse().getContentAsString())
+        .get("temporaryPassword").asText();
+
+    UserAccount reloaded = users.findByEmail("oper@test").orElseThrow();
+    assertEquals(0, reloaded.getFailedAttempts());
+    assertNull(reloaded.getLockedUntil());
+
+    mockMvc.perform(post("/api/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("refreshToken", staleRefresh))))
+        .andExpect(status().isUnauthorized());
+
+    loginBody("oper@test", temporaryPassword);
+  }
+
+  @Test
+  void refreshRejectsLockedUser() throws Exception {
+    JsonNode login = loginBody("oper@test", PASSWORD);
+    String refresh = login.get("refreshToken").asText();
+    UserAccount oper = users.findByEmail("oper@test").orElseThrow();
+    oper.setFailedAttempts(5);
+    oper.setLockedUntil(LocalDateTime.now().plusMinutes(15));
+    users.saveAndFlush(oper);
+
+    mockMvc.perform(post("/api/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("refreshToken", refresh))))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void refreshRejectsInactiveUser() throws Exception {
+    JsonNode login = loginBody("oper@test", PASSWORD);
+    String refresh = login.get("refreshToken").asText();
+    UserAccount oper = users.findByEmail("oper@test").orElseThrow();
+    oper.setActive(false);
+    users.saveAndFlush(oper);
+
+    mockMvc.perform(post("/api/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("refreshToken", refresh))))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void inactiveUserMeAndChangePasswordReturnGeneric401() throws Exception {
+    JsonNode login = loginBody("oper@test", PASSWORD);
+    String access = login.get("accessToken").asText();
+    UserAccount oper = users.findByEmail("oper@test").orElseThrow();
+    oper.setActive(false);
+    users.saveAndFlush(oper);
+
+    mockMvc.perform(get("/api/auth/me")
+            .header("Authorization", "Bearer " + access))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.message").value(INVALID_MESSAGE));
+
+    mockMvc.perform(post("/api/auth/change-password")
+            .header("Authorization", "Bearer " + access)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("oldPassword", PASSWORD, "newPassword", "Newpass2"))))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.message").value(INVALID_MESSAGE));
+  }
+
+  @Test
+  void logoutWithForeignSessionIsForbidden() throws Exception {
+    JsonNode adminLogin = loginBody("admin@test", PASSWORD);
+    JsonNode operLogin = loginBody("oper@test", PASSWORD);
+    String operRefresh = operLogin.get("refreshToken").asText();
+
+    mockMvc.perform(post("/api/auth/logout")
+            .header("Authorization",
+                "Bearer " + adminLogin.get("accessToken").asText())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("refreshToken", operRefresh))))
+        .andExpect(status().isForbidden());
+
+    mockMvc.perform(post("/api/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(
+                Map.of("refreshToken", operRefresh))))
+        .andExpect(status().isOk());
+  }
+
 }

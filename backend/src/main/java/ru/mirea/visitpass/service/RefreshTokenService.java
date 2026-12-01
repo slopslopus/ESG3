@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.mirea.visitpass.config.AppProperties;
 import ru.mirea.visitpass.domain.RefreshSession;
 import ru.mirea.visitpass.domain.UserAccount;
+import ru.mirea.visitpass.error.ForbiddenException;
 import ru.mirea.visitpass.error.InvalidCredentialsException;
 import ru.mirea.visitpass.repository.RefreshSessionRepository;
 
@@ -15,6 +16,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class RefreshTokenService {
@@ -68,6 +70,8 @@ public class RefreshTokenService {
         .filter(s -> s.getRevokedAt() == null)
         .filter(s -> s.getExpiresAt().isAfter(LocalDateTime.now()))
         .filter(s -> s.getUser().isActive())
+        .filter(s -> s.getUser().getLockedUntil() == null
+            || !s.getUser().getLockedUntil().isAfter(LocalDateTime.now()))
         .orElseThrow(() -> new InvalidCredentialsException("Invalid refresh token"));
     return session;
   }
@@ -81,8 +85,7 @@ public class RefreshTokenService {
   @Transactional
   public CreatedSession rotateValid(UserAccount user, String rawToken,
       String ip, String userAgent) {
-    RefreshSession session = sessions.findByTokenHash(hash(rawToken))
-        .orElseThrow(() -> new InvalidCredentialsException("Invalid refresh token"));
+    RefreshSession session = findValid(rawToken);
     session.setRevokedAt(LocalDateTime.now());
     sessions.save(session);
     return create(user, ip, userAgent);
@@ -91,6 +94,20 @@ public class RefreshTokenService {
   @Transactional
   public void revoke(String rawToken) {
     sessions.findByTokenHash(hash(rawToken)).ifPresent(session -> {
+      if (session.getRevokedAt() == null) {
+        session.setRevokedAt(LocalDateTime.now());
+        sessions.save(session);
+      }
+    });
+  }
+
+  @Transactional
+  public void revokeOwnedBy(String rawToken, UUID userUuid) {
+    sessions.findByTokenHash(hash(rawToken)).ifPresent(session -> {
+      if (userUuid != null
+          && !session.getUser().getUuid().equals(userUuid)) {
+        throw new ForbiddenException("Refresh token does not belong to caller");
+      }
       if (session.getRevokedAt() == null) {
         session.setRevokedAt(LocalDateTime.now());
         sessions.save(session);

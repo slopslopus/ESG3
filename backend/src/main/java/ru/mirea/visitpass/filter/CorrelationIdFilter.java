@@ -18,6 +18,9 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
 
   public static final String HEADER = "X-Correlation-ID";
 
+  private static final int MAX_LENGTH = 128;
+
+
   @Override
   protected void doFilterInternal(HttpServletRequest request,
       HttpServletResponse response, FilterChain chain)
@@ -25,6 +28,8 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
     String correlationId = request.getHeader(HEADER);
     if (correlationId == null || correlationId.isBlank()) {
       correlationId = UUID.randomUUID().toString();
+    } else if (correlationId.length() > MAX_LENGTH) {
+      correlationId = correlationId.substring(0, MAX_LENGTH);
     }
     MDC.put(GlobalExceptionHandler.CORRELATION_ID_KEY, correlationId);
     request.setAttribute(GlobalExceptionHandler.CORRELATION_ID_KEY, correlationId);

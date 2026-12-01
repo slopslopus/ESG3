@@ -14,6 +14,7 @@ import ru.mirea.visitpass.repository.UserAccountRepository;
 import ru.mirea.visitpass.security.JwtService;
 
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -49,7 +50,8 @@ public class AuthService {
       AccountLockedException.class})
   public LoginResponse login(String email, String password, String ip,
       String userAgent) {
-    UserAccount user = users.findByEmail(email).orElse(null);
+    String identifier = email.trim().toLowerCase(Locale.ROOT);
+    UserAccount user = users.findByEmail(identifier).orElse(null);
     if (user == null || !user.isActive()) {
       audits.record(AuditService.AUTH_FAILED, "user", null,
           "Failed login for email=" + email);
@@ -73,6 +75,7 @@ public class AuthService {
     }
     user.setFailedAttempts(0);
     user.setLockedUntil(null);
+    users.save(user);
     String access = jwtService.createAccess(user,
         user.isMustChangePassword());
     RefreshTokenService.CreatedSession created =
@@ -95,14 +98,18 @@ public class AuthService {
 
   @Transactional
   public void logout(String rawToken, UUID userUuid) {
-    refreshTokens.revoke(rawToken);
+    refreshTokens.revokeOwnedBy(rawToken, userUuid);
     audits.record(AuditService.AUTH_LOGOUT, "user", userUuid, "Logout");
   }
 
   @Transactional(readOnly = true)
   public UserAccount requireUser(UUID uuid) {
-    return users.findByUuid(uuid)
+    UserAccount user = users.findByUuid(uuid)
         .orElseThrow(() -> new InvalidCredentialsException(INVALID_MESSAGE));
+    if (!user.isActive()) {
+      throw new InvalidCredentialsException(INVALID_MESSAGE);
+    }
+    return user;
   }
 
   @Transactional
