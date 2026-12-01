@@ -17,13 +17,21 @@ cd backend && ./start-compose.sh
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
 - API docs: `http://localhost:8080/api-docs`
 
-Остановка с сохранением данных: `docker compose -f backend/docker-compose.yml down` (volume `pgdata` остаётся).
+Остановка с сохранением данных: `docker compose -f backend/docker-compose.yml down --remove-orphans` (volume `pgdata` остаётся).
 
-## Тестовый админ (запланировано, Task 4 — auth)
+## Тестовый админ (bootstrap)
 
-Будет создаваться при старте из `.env` (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`), если таблица `users` пуста.
+Создаётся при старте из `.env` (`BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_PASSWORD`), если таблица `users` пуста.
 
-Вход (после Task 4): `POST /api/auth/login` с email и паролем тестового админа.
+Вход: `POST /api/auth/login` с email и паролем тестового админа.
+
+## Теги
+
+В карточке заявки теги разделяются запятой или точкой с запятой (`[,;]`), в CSV-импорте — только точкой с запятой (`;`).
+
+## Миграции
+
+`V1__kr1_schema.sql` содержит `DROP TABLE IF EXISTS ...` для `visit_requests`, `visitors` и `employees`: эти дропы выполняются один раз через Flyway при первом старте на пустой базе и больше не повторяются.
 
 ## Тесты
 
