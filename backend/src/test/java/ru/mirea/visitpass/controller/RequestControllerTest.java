@@ -192,6 +192,32 @@ class RequestControllerTest {
 
   @Test
   @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void createIssuedAssignsPassNumber() throws Exception {
+    Map<String, Object> payload = createPayload();
+    payload.put("status", "ISSUED");
+    mockMvc.perform(post("/api/requests")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(payload)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("ISSUED"))
+        .andExpect(jsonPath("$.passNumber").isNotEmpty());
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void createWithTooDistantDateReturns400() throws Exception {
+    Map<String, Object> payload = createPayload();
+    payload.put("visitDate",
+        LocalDate.now().plusMonths(6).plusDays(1).toString());
+    mockMvc.perform(post("/api/requests")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(payload)))
+        .andExpect(status().isBadRequest());
+  }
+
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
   void getCardReturns200WithNestedVisitorAndHost() throws Exception {
     String uuid = createRequest();
     mockMvc.perform(get("/api/requests/{id}", uuid))

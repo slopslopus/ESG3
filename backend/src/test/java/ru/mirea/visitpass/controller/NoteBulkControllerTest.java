@@ -450,6 +450,60 @@ class NoteBulkControllerTest {
   }
 
   @Test
+  void createNoteWithoutTextYields400() throws Exception {
+    String uuid = createRequest();
+    mockMvc.perform(post("/api/requests/{id}/notes", uuid)
+            .header("Authorization", auth(operToken))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(Map.of())))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void bulkSetStatusRejectsBrokenTimeWindow() throws Exception {
+    String uuid = createRequest();
+    requests.findByUuid(UUID.fromString(uuid)).ifPresent(entity -> {
+      entity.setTimeFrom(java.time.LocalTime.of(6, 0));
+      requests.save(entity);
+    });
+    Map<String, Object> bulk = new LinkedHashMap<>();
+    bulk.put("ids", java.util.List.of(uuid));
+    bulk.put("operation", "SET_STATUS");
+    bulk.put("status", "CANCELLED");
+    mockMvc.perform(post("/api/requests/bulk")
+            .header("Authorization", auth(operToken))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(bulk)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.succeeded", hasSize(0)))
+        .andExpect(jsonPath("$.failed", hasSize(1)))
+        .andExpect(jsonPath("$.failed[0].error",
+            org.hamcrest.Matchers.containsString("08:00-20:00")));
+  }
+
+  @Test
+  void bulkSetStatusRejectsDisabledHost() throws Exception {
+    String uuid = createRequest();
+    employees.findByUuid(hostId).ifPresent(host -> {
+      host.setActive(false);
+      employees.save(host);
+    });
+    Map<String, Object> bulk = new LinkedHashMap<>();
+    bulk.put("ids", java.util.List.of(uuid));
+    bulk.put("operation", "SET_STATUS");
+    bulk.put("status", "CANCELLED");
+    mockMvc.perform(post("/api/requests/bulk")
+            .header("Authorization", auth(operToken))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(bulk)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.succeeded", hasSize(0)))
+        .andExpect(jsonPath("$.failed", hasSize(1)))
+        .andExpect(jsonPath("$.failed[0].error",
+            org.hamcrest.Matchers.containsString("disabled")));
+  }
+
+  @Test
   void bulkEmptyIdsYields400() throws Exception {
     Map<String, Object> bulk = new LinkedHashMap<>();
     bulk.put("ids", java.util.List.of());

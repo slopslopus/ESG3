@@ -58,7 +58,7 @@ class RequestFilterTest {
   private VisitRequest submitted;
   private VisitRequest issued;
   private VisitRequest archivedCancelled;
-
+  private Employee host;
   @BeforeEach
   void setUp() {
     requests.deleteAll();
@@ -72,8 +72,7 @@ class RequestFilterTest {
     host.setDepartment("Security");
     host.setRole(EmployeeRole.SECURITY);
     host.setActive(true);
-    host = employees.save(host);
-
+    this.host = employees.save(host);
     VisitTag vip = new VisitTag();
     vip.setName("vip");
     vip = tags.save(vip);
@@ -222,4 +221,26 @@ class RequestFilterTest {
     assertTrue(found);
   }
 
+  @Test
+  void qPercentMatchesLiterally() {
+    saveRequest("Protsenko Proc Prokopyevich",
+        "100%_verified delivery", "VR-000104", VisitStatus.SUBMITTED,
+        false, host, Set.of());
+    RequestFilter percent = filter();
+    percent.setQ("100%");
+    assertEquals(List.of("VR-000104"), codes(percent));
+    RequestFilter wildcard = filter();
+    wildcard.setQ("%");
+    assertEquals(List.of("VR-000104"), codes(wildcard));
+  }
+
+  @Test
+  void qUnderscoreMatchesLiterally() {
+    saveRequest("Protsenko Proc Prokopyevich",
+        "100%_verified delivery", "VR-000104", VisitStatus.SUBMITTED,
+        false, host, Set.of());
+    RequestFilter underscore = filter();
+    underscore.setQ("_verified");
+    assertEquals(List.of("VR-000104"), codes(underscore));
+  }
 }

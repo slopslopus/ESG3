@@ -50,6 +50,9 @@ public class NoteService {
   public NoteResponse create(UUID requestUuid, NoteDto dto) {
     VisitRequest request = findRequest(requestUuid);
     UserAccount author = currentAuthor();
+    if (dto.getText() == null || dto.getText().isBlank()) {
+      throw new IllegalArgumentException("text must not be blank");
+    }
     VisitNote note = new VisitNote();
     note.setUuid(UUID.randomUUID());
     note.setRequest(request);
@@ -67,7 +70,7 @@ public class NoteService {
   @Transactional
   public NoteResponse update(UUID noteUuid, NoteDto dto) {
     VisitNote note = findNote(noteUuid);
-    if (dto.getText().isBlank()) {
+    if (dto.getText() == null || dto.getText().isBlank()) {
       throw new IllegalArgumentException("text must not be blank");
     }
     note.setText(dto.getText().trim());

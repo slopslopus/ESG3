@@ -24,6 +24,7 @@ import ru.mirea.visitpass.repository.VisitorRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -42,8 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CsvControllerTest {
 
   private static final String HEADER = "requestCode,visitorFullName,"
-      + "visitorDocumentType,hostEmployeeId,purpose,visitDate,timeFrom,"
-      + "timeTo,status,guestCount,needsEscort,tags";
+      + "visitorDocumentType,visitorDocumentNumber,hostEmployeeId,purpose,"
+      + "visitDate,timeFrom,timeTo,status,guestCount,needsEscort,tags";
 
   @Autowired
   private MockMvc mockMvc;
@@ -110,7 +111,7 @@ class CsvControllerTest {
   }
 
   private String csvRow(String host, String status) {
-    return ",Fedorov Fedor Fedorovich,PASSPORT," + host
+    return ",Fedorov Fedor Fedorovich,PASSPORT,AB 123456," + host
         + ",Contract signing meeting," + LocalDate.now().plusDays(3)
         + ",10:00,11:00," + status + ",2,true,vip;internal";
   }
@@ -305,7 +306,7 @@ class CsvControllerTest {
   @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
   void previewShortRowIsRowErrorNot500() throws Exception {
     String csv = HEADER + "\n"
-        + ",Short Name,PASSPORT," + hostId
+        + ",Short Name,PASSPORT,CD 789012," + hostId
         + ",Contract signing meeting,"
         + LocalDate.now().plusDays(3) + ",10:00,11:00,SUBMITTED,1\n";
     mockMvc.perform(multipart("/api/requests/import/preview")
@@ -320,7 +321,7 @@ class CsvControllerTest {
   @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
   void previewEmptyNeedsEscortCellIsRowError() throws Exception {
     String csv = HEADER + "\n"
-        + ",Short Name,PASSPORT," + hostId
+        + ",Short Name,PASSPORT,CD 789012," + hostId
         + ",Contract signing meeting,"
         + LocalDate.now().plusDays(3)
         + ",10:00,11:00,SUBMITTED,1,,\n";
@@ -374,12 +375,112 @@ class CsvControllerTest {
         .andExpect(jsonPath("$.error").value("Bad Request"))
         .andExpect(jsonPath("$.message").value("Unknown mode: BOGUS"));
   }
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void previewBlankDocumentNumberIsRowError() throws Exception {
+    String csv = HEADER + "\n"
+        + ",Fedorov Fedor Fedorovich,PASSPORT, ," + hostId
+        + ",Contract signing meeting," + LocalDate.now().plusDays(3)
+        + ",10:00,11:00,SUBMITTED,2,true,\n";
+    mockMvc.perform(multipart("/api/requests/import/preview")
+            .file(new MockMultipartFile("file", "import.csv",
+                "text/csv", csv.getBytes(StandardCharsets.UTF_8))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.validCount").value(0))
+        .andExpect(jsonPath("$.errors[0].field")
+            .value("visitorDocumentNumber"));
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void previewTooDistantVisitDateIsRowError() throws Exception {
+    String csv = HEADER + "\n"
+        + csvRow(hostId.toString(), "SUBMITTED")
+            .replace(LocalDate.now().plusDays(3).toString(),
+                LocalDate.now().plusMonths(6).plusDays(1).toString())
+        + "\n";
+    mockMvc.perform(multipart("/api/requests/import/preview")
+            .file(new MockMultipartFile("file", "import.csv",
+                "text/csv", csv.getBytes(StandardCharsets.UTF_8))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.validCount").value(0))
+        .andExpect(jsonPath("$.errors[0].field").value("visitDate"))
+        .andExpect(jsonPath("$.errors[0].message")
+            .value("visitDate must be within 6 months from today"));
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void applyContinuesPastInvalidRow() throws Exception {
+    String csv = HEADER + "\n"
+        + csvRow(hostId.toString(), "SUBMITTED") + "\n"
+        + csvRow("not-a-uuid", "SUBMITTED") + "\n";
+    mockMvc.perform(multipart("/api/requests/import/apply")
+            .file(new MockMultipartFile("file", "import.csv",
+                "text/csv", csv.getBytes(StandardCharsets.UTF_8)))
+            .param("mode", "CREATE_ONLY"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.created").value(1))
+        .andExpect(jsonPath("$.errors.length()").value(1))
+        .andExpect(jsonPath("$.errors[0].row").value(2));
+    assertThat(requests.count()).isEqualTo(1);
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void applyOverWideRowIsRowError() throws Exception {
+    String csv = HEADER + "\n"
+        + csvRow(hostId.toString(), "SUBMITTED") + ",EXTRA\n";
+    mockMvc.perform(multipart("/api/requests/import/apply")
+            .file(new MockMultipartFile("file", "import.csv",
+                "text/csv", csv.getBytes(StandardCharsets.UTF_8)))
+            .param("mode", "CREATE_ONLY"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.created").value(0))
+        .andExpect(jsonPath("$.errors[0].field").value("row"));
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void exportPersistsDocumentNumberAndOrdersByDate() throws Exception {
+    createRequest("Contract signing meeting", "SUBMITTED");
+    String csv = HEADER + "\n"
+        + csvRow(hostId.toString(), "CANCELLED") + "\n";
+    mockMvc.perform(multipart("/api/requests/import/apply")
+            .file(new MockMultipartFile("file", "import.csv",
+                "text/csv", csv.getBytes(StandardCharsets.UTF_8)))
+            .param("mode", "CREATE_ONLY"))
+        .andExpect(status().isOk());
+    String body = mockMvc.perform(get("/api/requests/export"))
+        .andExpect(status().isOk())
+        .andReturn().getResponse()
+        .getContentAsString(StandardCharsets.UTF_8);
+    assertThat(body).contains("AB 123456");
+    assertThat(body).startsWith(HEADER + "\n");
+  }
+
+  @Test
+  @WithMockUser(username = "v", authorities = "ROLE_VIEWER")
+  void postToExportIs405() throws Exception {
+    mockMvc.perform(post("/api/requests/export"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(jsonPath("$.error").value("Method Not Allowed"));
+  }
+
+  @Test
+  @WithMockUser(username = "op", authorities = "ROLE_OPERATOR")
+  void previewWithoutFileIs400() throws Exception {
+    mockMvc.perform(multipart("/api/requests/import/preview"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Bad Request"));
+  }
 
   @Test
   void unauthenticatedExportIs401() throws Exception {
     mockMvc.perform(get("/api/requests/export"))
         .andExpect(status().isUnauthorized());
   }
+
   }
 
 

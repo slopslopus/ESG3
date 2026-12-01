@@ -8,7 +8,9 @@ import org.apache.commons.csv.CSVPrinter;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import ru.mirea.visitpass.domain.DocumentType;
 import ru.mirea.visitpass.domain.Employee;
 import ru.mirea.visitpass.domain.VisitRequest;
@@ -46,6 +48,7 @@ public class CsvService {
 
   private static final List<String> HEADERS = List.of(
       "requestCode", "visitorFullName", "visitorDocumentType",
+      "visitorDocumentNumber",
       "hostEmployeeId", "purpose", "visitDate", "timeFrom", "timeTo",
       "status", "guestCount", "needsEscort", "tags");
 
@@ -82,23 +85,29 @@ public class CsvService {
 
   private final AuditService audits;
 
+  private final TransactionTemplate requiresNew;
+
   @PersistenceContext
   private EntityManager entityManager;
 
   public CsvService(VisitRequestRepository requests,
       EmployeeRepository employees, VisitorRepository visitors,
-      VisitTagRepository tags, AuditService audits) {
+      VisitTagRepository tags, AuditService audits,
+      PlatformTransactionManager transactionManager) {
     this.requests = requests;
     this.employees = employees;
     this.visitors = visitors;
     this.tags = tags;
     this.audits = audits;
+    this.requiresNew = new TransactionTemplate(transactionManager);
+    this.requiresNew.setPropagationBehavior(
+        TransactionTemplate.PROPAGATION_REQUIRES_NEW);
   }
   @Transactional(readOnly = true)
   public byte[] exportCsv(RequestFilter filter) {
     List<VisitRequest> found = requests.findAll(
         RequestSpecifications.byFilter(filter),
-        Sort.by(Sort.Direction.ASC, "visitDate"));
+        Sort.by(Sort.Order.asc("visitDate"), Sort.Order.asc("requestCode")));
     try (ByteArrayOutputStream out = new ByteArrayOutputStream();
         OutputStreamWriter writer =
             new OutputStreamWriter(out, StandardCharsets.UTF_8);
@@ -113,6 +122,7 @@ public class CsvService {
             r.getRequestCode(),
             r.getVisitor().getFullName(),
             r.getVisitor().getDocumentType().name(),
+            r.getVisitor().getDocumentNumber(),
             r.getHost().getUuid().toString(),
             r.getPurpose(),
             r.getVisitDate().toString(),
@@ -150,7 +160,6 @@ public class CsvService {
     return new PreviewResult(valid, errors);
   }
 
-  @Transactional
   public ApplyResult apply(InputStream input, ImportMode mode) {
     List<CSVRecord> records = parse(input);
     List<CsvRowError> errors = new ArrayList<>();
@@ -162,6 +171,10 @@ public class CsvService {
       String rawCode = record.isMapped("requestCode")
           ? record.get("requestCode") : null;
       String code = rawCode == null ? "" : rawCode.trim();
+      // Incoming requestCode is informational only: CREATE_ONLY always mints
+      // a fresh code and UPSERT looks the row up by code, so the value is
+      // never stored verbatim. A CREATE_ONLY row whose code already exists
+      // is rejected below as a per-row error.
       VisitRequest existing = mode == ImportMode.UPSERT && !code.isEmpty()
           ? findByRequestCode(code) : null;
       CsvRowError error = validate(record, row,
@@ -170,21 +183,47 @@ public class CsvService {
         errors.add(error);
         continue;
       }
-      if (mode == ImportMode.CREATE_ONLY) {
-        persistCreate(record);
-        created++;
-      } else if (existing != null) {
-        persistUpdate(existing, record);
-        updated++;
-      } else {
-        persistCreate(record);
-        created++;
+      try {
+        boolean wasUpdate = persistInNewTransaction(existing, record, mode);
+        if (wasUpdate) {
+          updated++;
+        } else {
+          created++;
+        }
+      } catch (RuntimeException ex) {
+        String message = ex.getMessage() == null ? "Row could not be saved"
+            : ex.getMessage();
+        errors.add(new CsvRowError(row, "row", message));
       }
     }
     audits.record("IMPORT_APPLIED", "VISIT_REQUEST", null,
         "CSV import applied: created=" + created
             + " updated=" + updated);
     return new ApplyResult(created, updated, errors);
+  }
+
+  /**
+   * Persists one row in its own REQUIRES_NEW transaction so a single
+   * database failure rolls back only that row, never the whole import.
+   *
+   * @return true when an existing request was updated, false on create.
+   */
+  private boolean persistInNewTransaction(VisitRequest existing,
+      CSVRecord record, ImportMode mode) {
+    boolean[] wasUpdate = new boolean[1];
+    requiresNew.executeWithoutResult(tx -> {
+      VisitRequest fresh = mode == ImportMode.UPSERT && existing != null
+          ? requests.findByUuid(existing.getUuid()).orElseThrow()
+          : null;
+      if (mode == ImportMode.CREATE_ONLY || fresh == null) {
+        persistCreate(record);
+        wasUpdate[0] = false;
+      } else {
+        persistUpdate(fresh, record);
+        wasUpdate[0] = true;
+      }
+    });
+    return wasUpdate[0];
   }
 
   private List<CSVRecord> parse(InputStream input) {
@@ -225,6 +264,11 @@ public class CsvService {
 
   private CsvRowError validate(CSVRecord record, int row,
       String upsertCode) {
+    if (record.size() > HEADERS.size()) {
+      return new CsvRowError(row, "row",
+          "Too many columns: expected " + HEADERS.size()
+              + " but got " + record.size());
+    }
     if (record.size() < HEADERS.size()) {
       String missing = HEADERS.get(record.size());
       return new CsvRowError(row, missing,
@@ -244,6 +288,12 @@ public class CsvService {
       return new CsvRowError(row, "visitorDocumentType",
           "Unknown document type: "
               + record.get("visitorDocumentType"));
+    }
+    String documentNumber = record.get("visitorDocumentNumber");
+    if (documentNumber == null || documentNumber.isBlank()
+        || documentNumber.trim().length() > 30) {
+      return new CsvRowError(row, "visitorDocumentNumber",
+          "Document number must be 1-30 characters");
     }
     String hostRaw = record.get("hostEmployeeId");
     UUID hostId;
@@ -276,6 +326,10 @@ public class CsvService {
       return new CsvRowError(row, "visitDate",
           "Invalid date (expected yyyy-MM-dd): "
               + record.get("visitDate"));
+    }
+    if (visitDate.isAfter(LocalDate.now().plusMonths(6))) {
+      return new CsvRowError(row, "visitDate",
+          "visitDate must be within 6 months from today");
     }
     LocalTime from;
     LocalTime to;
@@ -342,8 +396,12 @@ public class CsvService {
       String code = record.isMapped("requestCode")
           ? record.get("requestCode").trim() : "";
       if (!code.isEmpty() && findByRequestCode(code) != null) {
+        // The CSV code is never stored verbatim (a fresh code is minted on
+        // create), so a row carrying an already-used code cannot be
+        // imported and is reported per row instead.
         return new CsvRowError(row, "requestCode",
-            "Request already exists: " + code);
+            "Request code already exists, a new code would be minted: "
+                + code);
       }
     }
     return null;
@@ -373,7 +431,7 @@ public class CsvService {
     visitor.setDocumentType(DocumentType.valueOf(
         record.get("visitorDocumentType").trim()
             .toUpperCase(Locale.ROOT)));
-    visitor.setDocumentNumber("");
+    visitor.setDocumentNumber(record.get("visitorDocumentNumber").trim());
     entity.setVisitor(visitors.save(visitor));
     entity.setHost(host);
     entity.setPurpose(record.get("purpose").trim());
@@ -416,6 +474,8 @@ public class CsvService {
     entity.getVisitor().setDocumentType(DocumentType.valueOf(
         record.get("visitorDocumentType").trim()
             .toUpperCase(Locale.ROOT)));
+    entity.getVisitor().setDocumentNumber(
+        record.get("visitorDocumentNumber").trim());
     entity.setHost(host);
     entity.setPurpose(record.get("purpose").trim());
     entity.setVisitDate(

@@ -119,6 +119,11 @@ public class BulkService {
   }
 
   private void applyStatus(VisitRequest entity, VisitStatus status) {
+    if (entity.getHost() == null || !entity.getHost().isActive()) {
+      throw new IllegalArgumentException("Host employee is disabled");
+    }
+    RequestService.checkTimeWindow(entity.getTimeFrom(), entity.getTimeTo());
+    RequestService.checkVisitDateRange(entity.getVisitDate());
     if ((status == VisitStatus.ISSUED || status == VisitStatus.COMPLETED)
         && (entity.getPassNumber() == null
             || entity.getPassNumber().isBlank())) {
@@ -128,6 +133,7 @@ public class BulkService {
         || status == VisitStatus.CANCELLED)) {
       entity.setPassNumber(null);
     }
+    RequestService.checkPassNumber(status, entity.getPassNumber());
     entity.setStatus(status);
   }
 

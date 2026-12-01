@@ -25,6 +25,7 @@ public class EmployeeService {
     this.audits = audits;
   }
 
+  @Transactional(readOnly = true)
   public List<EmployeeResponse> list(Boolean active) {
     List<Employee> employees = repository.findAll();
     return employees.stream()
@@ -33,6 +34,7 @@ public class EmployeeService {
         .toList();
   }
 
+  @Transactional(readOnly = true)
   public EmployeeResponse get(UUID uuid) {
     return toResponse(findByUuid(uuid));
   }
@@ -43,8 +45,8 @@ public class EmployeeService {
     validate(dto.getFullName(), dto.getDepartment());
     Employee employee = new Employee();
     employee.setUuid(UUID.randomUUID());
-    employee.setFullName(dto.getFullName());
-    employee.setDepartment(dto.getDepartment());
+    employee.setFullName(dto.getFullName().trim());
+    employee.setDepartment(dto.getDepartment().trim());
     employee.setRole(role);
     employee.setActive(true);
     Employee saved = repository.save(employee);
@@ -58,8 +60,8 @@ public class EmployeeService {
     Employee employee = findByUuid(uuid);
     EmployeeRole role = parseRole(dto.getRole());
     validate(dto.getFullName(), dto.getDepartment());
-    employee.setFullName(dto.getFullName());
-    employee.setDepartment(dto.getDepartment());
+    employee.setFullName(dto.getFullName().trim());
+    employee.setDepartment(dto.getDepartment().trim());
     employee.setRole(role);
     Employee saved = repository.save(employee);
     audits.record("REFERENCE_UPDATED", "EMPLOYEE", saved.getUuid(),
@@ -102,12 +104,13 @@ public class EmployeeService {
 
   private static void validate(String fullName, String department) {
     if (fullName == null || fullName.isBlank()
-        || fullName.trim().length() < 2 || fullName.length() > 150) {
+        || fullName.trim().length() < 2 || fullName.trim().length() > 150) {
       throw new IllegalArgumentException(
           "fullName must be 2..150 chars");
     }
     if (department == null || department.isBlank()
-        || department.trim().length() < 2 || department.length() > 100) {
+        || department.trim().length() < 2
+        || department.trim().length() > 100) {
       throw new IllegalArgumentException(
           "department must be 2..100 chars");
     }

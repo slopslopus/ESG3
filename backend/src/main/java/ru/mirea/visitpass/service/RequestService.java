@@ -91,6 +91,7 @@ public class RequestService {
     Employee host = findActiveHost(dto.getHostEmployeeId());
     checkTimeWindow(dto.getTimeFrom(), dto.getTimeTo());
     String passNumber = requiresPass(status) ? nextPassNumber() : null;
+    checkPassNumber(status, passNumber);
     VisitRequest entity = new VisitRequest();
     entity.setUuid(UUID.randomUUID());
     entity.setRequestCode(nextRequestCode());
@@ -173,6 +174,7 @@ public class RequestService {
     entity.setArchived(true);
     entity.setUpdatedAt(LocalDateTime.now());
     VisitRequest saved = requests.save(entity);
+    entityManager.flush();
     audits.record("REQUEST_ARCHIVED", "VISIT_REQUEST", saved.getUuid(),
         "Archived " + saved.getRequestCode());
     return toResponse(saved);
@@ -184,6 +186,7 @@ public class RequestService {
     entity.setArchived(false);
     entity.setUpdatedAt(LocalDateTime.now());
     VisitRequest saved = requests.save(entity);
+    entityManager.flush();
     audits.record("REQUEST_RESTORED", "VISIT_REQUEST", saved.getUuid(),
         "Restored " + saved.getRequestCode());
     return toResponse(saved);
@@ -258,7 +261,7 @@ public class RequestService {
     }
   }
 
-  private void checkTimeWindow(java.time.LocalTime from,
+  public static void checkTimeWindow(java.time.LocalTime from,
       java.time.LocalTime to) {
     if (!from.isBefore(to)) {
       throw new IllegalArgumentException("time_from must be before time_to");
@@ -275,7 +278,15 @@ public class RequestService {
     }
   }
 
-  private void checkPassNumber(VisitStatus status, String existing) {
+  public static void checkVisitDateRange(java.time.LocalDate visitDate) {
+    if (visitDate != null
+        && visitDate.isAfter(java.time.LocalDate.now().plusMonths(6))) {
+      throw new IllegalArgumentException(
+          "visitDate must be within 6 months from today");
+    }
+  }
+
+  public static void checkPassNumber(VisitStatus status, String existing) {
     if ((status == VisitStatus.ISSUED
         || status == VisitStatus.COMPLETED)
         && (existing == null || !existing.matches("^PASS-[0-9]{3,6}$"))) {

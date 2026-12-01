@@ -80,22 +80,26 @@ public final class RequestSpecifications {
             filter.getMaxGuests()));
       }
       if (filter.getQ() != null && !filter.getQ().isBlank()) {
-        String pattern =
-            "%" + filter.getQ().trim().toLowerCase(Locale.ROOT) + "%";
+        String pattern = "%" + escapeLike(
+            filter.getQ().trim().toLowerCase(Locale.ROOT)) + "%";
         Join<VisitRequest, Visitor> visitor =
             root.join("visitor", JoinType.INNER);
         Join<VisitRequest, Employee> host =
             root.join("host", JoinType.INNER);
         predicates.add(cb.or(
-            cb.like(cb.lower(visitor.get("fullName")), pattern),
-            cb.like(cb.lower(host.get("fullName")), pattern),
-            cb.like(cb.lower(root.get("purpose")), pattern),
-            cb.like(cb.lower(root.get("requestCode")), pattern),
-            cb.like(cb.lower(root.get("passNumber")), pattern)));
+            cb.like(cb.lower(visitor.get("fullName")), pattern, '\\'),
+            cb.like(cb.lower(host.get("fullName")), pattern, '\\'),
+            cb.like(cb.lower(root.get("purpose")), pattern, '\\'),
+            cb.like(cb.lower(root.get("requestCode")), pattern, '\\'),
+            cb.like(cb.lower(root.get("passNumber")), pattern, '\\')));
       }
       query.distinct(true);
       return cb.and(predicates.toArray(new Predicate[0]));
     };
+  }
+  static String escapeLike(String raw) {
+    return raw.replace("\\", "\\\\").replace("%", "\\%")
+        .replace("_", "\\_");
   }
 
   private static Predicate riskPredicate(Root<VisitRequest> root,
