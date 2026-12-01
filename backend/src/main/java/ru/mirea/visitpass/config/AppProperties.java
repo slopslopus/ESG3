@@ -118,7 +118,6 @@ public class AppProperties {
 
   public static class Security {
     private boolean permanentDeleteEnabled;
-    private boolean cookieSecure;
 
     public boolean isPermanentDeleteEnabled() {
       return permanentDeleteEnabled;
@@ -126,14 +125,6 @@ public class AppProperties {
 
     public void setPermanentDeleteEnabled(boolean permanentDeleteEnabled) {
       this.permanentDeleteEnabled = permanentDeleteEnabled;
-    }
-
-    public boolean isCookieSecure() {
-      return cookieSecure;
-    }
-
-    public void setCookieSecure(boolean cookieSecure) {
-      this.cookieSecure = cookieSecure;
     }
   }
 }
