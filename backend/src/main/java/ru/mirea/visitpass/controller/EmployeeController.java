@@ -3,8 +3,6 @@ package ru.mirea.visitpass.controller;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.mirea.visitpass.dto.employee.EmployeeDto;
 import ru.mirea.visitpass.dto.employee.EmployeeResponse;
-import ru.mirea.visitpass.error.ForbiddenException;
+import ru.mirea.visitpass.security.RoleGuard;
 import ru.mirea.visitpass.service.EmployeeService;
 
 import java.util.List;
@@ -29,16 +27,6 @@ public class EmployeeController {
 
   public EmployeeController(EmployeeService service) {
     this.service = service;
-  }
-
-  private static void requireAdmin() {
-    Authentication auth =
-        SecurityContextHolder.getContext().getAuthentication();
-    boolean admin = auth != null && auth.getAuthorities().stream()
-        .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-    if (!admin) {
-      throw new ForbiddenException("Admin role required");
-    }
   }
 
   @GetMapping
@@ -55,7 +43,7 @@ public class EmployeeController {
   @PostMapping
   public ResponseEntity<EmployeeResponse> create(
       @Valid @RequestBody EmployeeDto dto) {
-    requireAdmin();
+    RoleGuard.requireAdmin();
     EmployeeResponse created = service.create(dto);
     return ResponseEntity.status(HttpStatus.CREATED).body(created);
   }
@@ -63,19 +51,19 @@ public class EmployeeController {
   @PutMapping("/{id}")
   public EmployeeResponse update(@PathVariable UUID id,
       @Valid @RequestBody EmployeeDto dto) {
-    requireAdmin();
+    RoleGuard.requireAdmin();
     return service.update(id, dto);
   }
 
   @PostMapping("/{id}/enable")
   public EmployeeResponse enable(@PathVariable UUID id) {
-    requireAdmin();
+    RoleGuard.requireAdmin();
     return service.setActive(id, true);
   }
 
   @PostMapping("/{id}/disable")
   public EmployeeResponse disable(@PathVariable UUID id) {
-    requireAdmin();
+    RoleGuard.requireAdmin();
     return service.setActive(id, false);
   }
 }

@@ -95,10 +95,8 @@ public class RequestService {
     VisitRequest entity = new VisitRequest();
     entity.setUuid(UUID.randomUUID());
     entity.setRequestCode(nextRequestCode());
-    Visitor visitor = new Visitor();
-    visitor.setFullName(dto.getVisitorFullName().trim());
-    visitor.setDocumentType(parseDocumentType(dto.getVisitorDocumentType()));
-    visitor.setDocumentNumber(dto.getVisitorDocumentNumber().trim());
+    Visitor visitor = fillVisitor(new Visitor(), dto.getVisitorFullName(),
+        dto.getVisitorDocumentType(), dto.getVisitorDocumentNumber());
     entity.setVisitor(visitors.save(visitor));
     entity.setHost(host);
     entity.setPurpose(dto.getPurpose().trim());
@@ -131,20 +129,10 @@ public class RequestService {
     VisitStatus status = parseStatus(dto.getStatus(), entity.getStatus());
     Employee host = findActiveHost(dto.getHostEmployeeId());
     checkTimeWindow(dto.getTimeFrom(), dto.getTimeTo());
-    if (requiresPass(status)
-        && (entity.getPassNumber() == null
-            || entity.getPassNumber().isBlank())) {
-      entity.setPassNumber(nextPassNumber());
-    }
-    if (!requiresPass(status)) {
-      entity.setPassNumber(null);
-    }
+    assignPassNumber(entity, status);
     checkPassNumber(status, entity.getPassNumber());
-    entity.getVisitor().setFullName(dto.getVisitorFullName().trim());
-    entity.getVisitor()
-        .setDocumentType(parseDocumentType(dto.getVisitorDocumentType()));
-    entity.getVisitor()
-        .setDocumentNumber(dto.getVisitorDocumentNumber().trim());
+    fillVisitor(entity.getVisitor(), dto.getVisitorFullName(),
+        dto.getVisitorDocumentType(), dto.getVisitorDocumentNumber());
     entity.setHost(host);
     entity.setPurpose(dto.getPurpose().trim());
     entity.setVisitDate(dto.getVisitDate());
@@ -170,26 +158,12 @@ public class RequestService {
 
   @Transactional
   public RequestResponse archive(UUID uuid) {
-    VisitRequest entity = findByUuid(uuid);
-    entity.setArchived(true);
-    entity.setUpdatedAt(LocalDateTime.now());
-    VisitRequest saved = requests.save(entity);
-    entityManager.flush();
-    audits.record("REQUEST_ARCHIVED", "VISIT_REQUEST", saved.getUuid(),
-        "Archived " + saved.getRequestCode());
-    return toResponse(saved);
+    return setArchived(uuid, true, "REQUEST_ARCHIVED", "Archived ");
   }
 
   @Transactional
   public RequestResponse restore(UUID uuid) {
-    VisitRequest entity = findByUuid(uuid);
-    entity.setArchived(false);
-    entity.setUpdatedAt(LocalDateTime.now());
-    VisitRequest saved = requests.save(entity);
-    entityManager.flush();
-    audits.record("REQUEST_RESTORED", "VISIT_REQUEST", saved.getUuid(),
-        "Restored " + saved.getRequestCode());
-    return toResponse(saved);
+    return setArchived(uuid, false, "REQUEST_RESTORED", "Restored ");
   }
 
   @Transactional
@@ -205,6 +179,36 @@ public class RequestService {
         "Deleted " + entity.getRequestCode());
   }
 
+  private Visitor fillVisitor(Visitor visitor, String fullName,
+      String documentType, String documentNumber) {
+    visitor.setFullName(fullName.trim());
+    visitor.setDocumentType(parseDocumentType(documentType));
+    visitor.setDocumentNumber(documentNumber.trim());
+    return visitor;
+  }
+
+  private void assignPassNumber(VisitRequest entity, VisitStatus status) {
+    if (requiresPass(status)
+        && (entity.getPassNumber() == null
+            || entity.getPassNumber().isBlank())) {
+      entity.setPassNumber(nextPassNumber());
+    }
+    if (!requiresPass(status)) {
+      entity.setPassNumber(null);
+    }
+  }
+
+  private RequestResponse setArchived(UUID uuid, boolean archived,
+      String event, String verb) {
+    VisitRequest entity = findByUuid(uuid);
+    entity.setArchived(archived);
+    entity.setUpdatedAt(LocalDateTime.now());
+    VisitRequest saved = requests.save(entity);
+    entityManager.flush();
+    audits.record(event, "VISIT_REQUEST", saved.getUuid(),
+        verb + saved.getRequestCode());
+    return toResponse(saved);
+  }
 
   private VisitRequest findByUuid(UUID uuid) {
     return requests.findByUuid(uuid)

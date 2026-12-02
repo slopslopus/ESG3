@@ -264,6 +264,23 @@ public class CsvService {
 
   private CsvRowError validate(CSVRecord record, int row,
       String upsertCode) {
+    CsvRowError error = checkShape(record, row);
+    if (error == null) error = checkVisitorName(record, row);
+    if (error == null) error = checkDocumentType(record, row);
+    if (error == null) error = checkDocumentNumber(record, row);
+    if (error == null) error = checkHost(record, row);
+    if (error == null) error = checkPurpose(record, row);
+    if (error == null) error = checkVisitDate(record, row);
+    if (error == null) error = checkTime(record, row);
+    if (error == null) error = checkStatus(record, row);
+    if (error == null) error = checkGuests(record, row);
+    if (error == null) error = checkEscort(record, row);
+    if (error == null) error = checkTags(record, row);
+    if (error == null) error = checkCode(record, row, upsertCode);
+    return error;
+  }
+
+  private CsvRowError checkShape(CSVRecord record, int row) {
     if (record.size() > HEADERS.size()) {
       return new CsvRowError(row, "row",
           "Too many columns: expected " + HEADERS.size()
@@ -274,6 +291,10 @@ public class CsvService {
       return new CsvRowError(row, missing,
           "Missing value for column: " + missing);
     }
+    return null;
+  }
+
+  private CsvRowError checkVisitorName(CSVRecord record, int row) {
     String fullName = record.get("visitorFullName");
     if (fullName == null || fullName.isBlank()
         || fullName.trim().length() < 2
@@ -281,6 +302,10 @@ public class CsvService {
       return new CsvRowError(row, "visitorFullName",
           "Full name must be 2-150 characters");
     }
+    return null;
+  }
+
+  private CsvRowError checkDocumentType(CSVRecord record, int row) {
     try {
       DocumentType.valueOf(record.get("visitorDocumentType").trim()
           .toUpperCase(Locale.ROOT));
@@ -289,12 +314,20 @@ public class CsvService {
           "Unknown document type: "
               + record.get("visitorDocumentType"));
     }
+    return null;
+  }
+
+  private CsvRowError checkDocumentNumber(CSVRecord record, int row) {
     String documentNumber = record.get("visitorDocumentNumber");
     if (documentNumber == null || documentNumber.isBlank()
         || documentNumber.trim().length() > 30) {
       return new CsvRowError(row, "visitorDocumentNumber",
           "Document number must be 1-30 characters");
     }
+    return null;
+  }
+
+  private CsvRowError checkHost(CSVRecord record, int row) {
     String hostRaw = record.get("hostEmployeeId");
     UUID hostId;
     try {
@@ -312,6 +345,10 @@ public class CsvService {
       return new CsvRowError(row, "hostEmployeeId",
           "Host employee is disabled: " + hostRaw);
     }
+    return null;
+  }
+
+  private CsvRowError checkPurpose(CSVRecord record, int row) {
     String purpose = record.get("purpose");
     if (purpose == null || purpose.isBlank()
         || purpose.trim().length() < 5
@@ -319,6 +356,10 @@ public class CsvService {
       return new CsvRowError(row, "purpose",
           "Purpose must be 5-1000 characters");
     }
+    return null;
+  }
+
+  private CsvRowError checkVisitDate(CSVRecord record, int row) {
     LocalDate visitDate;
     try {
       visitDate = LocalDate.parse(record.get("visitDate").trim());
@@ -331,6 +372,10 @@ public class CsvService {
       return new CsvRowError(row, "visitDate",
           "visitDate must be within 6 months from today");
     }
+    return null;
+  }
+
+  private CsvRowError checkTime(CSVRecord record, int row) {
     LocalTime from;
     LocalTime to;
     try {
@@ -354,6 +399,10 @@ public class CsvService {
       return new CsvRowError(row, "timeFrom",
           "Visit duration must be 15 minutes to 12 hours");
     }
+    return null;
+  }
+
+  private CsvRowError checkStatus(CSVRecord record, int row) {
     try {
       VisitStatus.valueOf(record.get("status").trim()
           .toUpperCase(Locale.ROOT));
@@ -361,6 +410,10 @@ public class CsvService {
       return new CsvRowError(row, "status",
           "Unknown status: " + record.get("status"));
     }
+    return null;
+  }
+
+  private CsvRowError checkGuests(CSVRecord record, int row) {
     int guestCount;
     try {
       guestCount = Integer.parseInt(record.get("guestCount").trim());
@@ -372,6 +425,10 @@ public class CsvService {
       return new CsvRowError(row, "guestCount",
           "Guest count must be 1-50");
     }
+    return null;
+  }
+
+  private CsvRowError checkEscort(CSVRecord record, int row) {
     String escortCell = record.get("needsEscort");
     if (escortCell == null) {
       return new CsvRowError(row, "needsEscort",
@@ -382,6 +439,10 @@ public class CsvService {
       return new CsvRowError(row, "needsEscort",
           "needsEscort must be true or false");
     }
+    return null;
+  }
+
+  private CsvRowError checkTags(CSVRecord record, int row) {
     String tagsCell = record.get("tags");
     if (tagsCell != null && !tagsCell.isBlank()) {
       for (String part : tagsCell.split(";")) {
@@ -392,13 +453,15 @@ public class CsvService {
         }
       }
     }
+    return null;
+  }
+
+  private CsvRowError checkCode(CSVRecord record, int row,
+      String upsertCode) {
     if (upsertCode == null) {
       String code = record.isMapped("requestCode")
           ? record.get("requestCode").trim() : "";
       if (!code.isEmpty() && findByRequestCode(code) != null) {
-        // The CSV code is never stored verbatim (a fresh code is minted on
-        // create), so a row carrying an already-used code cannot be
-        // imported and is reported per row instead.
         return new CsvRowError(row, "requestCode",
             "Request code already exists, a new code would be minted: "
                 + code);

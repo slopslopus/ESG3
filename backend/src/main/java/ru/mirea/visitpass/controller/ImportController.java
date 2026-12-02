@@ -4,24 +4,19 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import ru.mirea.visitpass.error.ForbiddenException;
 import ru.mirea.visitpass.filter.RequestFilter;
+import ru.mirea.visitpass.security.RoleGuard;
 import ru.mirea.visitpass.service.CsvService;
 
 import java.io.IOException;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -47,7 +42,7 @@ public class ImportController {
       String archived,
       @RequestParam(required = false) Integer minGuests,
       @RequestParam(required = false) Integer maxGuests) {
-    requireAny("VIEWER", "OPERATOR", "ADMIN");
+    RoleGuard.requireAny("VIEWER", "OPERATOR", "ADMIN");
     RequestFilter filter = new RequestFilter();
     filter.setQ(q);
     filter.setEmployeeId(employeeId);
@@ -69,7 +64,7 @@ public class ImportController {
   @PostMapping("/import/preview")
   public Map<String, Object> preview(
       @RequestParam("file") MultipartFile file) throws IOException {
-    requireAny("OPERATOR", "ADMIN");
+    RoleGuard.requireAny("OPERATOR", "ADMIN");
     CsvService.PreviewResult result =
         csv.preview(file.getInputStream());
     return Map.of("validCount", result.validCount(),
@@ -81,7 +76,7 @@ public class ImportController {
       @RequestParam("file") MultipartFile file,
       @RequestParam(required = false, defaultValue = "CREATE_ONLY")
       String mode) throws IOException {
-    requireAny("OPERATOR", "ADMIN");
+    RoleGuard.requireAny("OPERATOR", "ADMIN");
     CsvService.ImportMode parsed;
     try {
       parsed = CsvService.ImportMode.valueOf(
@@ -102,37 +97,5 @@ public class ImportController {
         .map(e -> Map.<String, Object>of("row", e.row(),
             "field", e.field(), "message", e.message()))
         .collect(Collectors.toList());
-  }
-
-  private static void requireAny(String... allowed) {
-    Authentication auth =
-        SecurityContextHolder.getContext().getAuthentication();
-    Set<String> have = auth == null ? Set.of()
-        : auth.getAuthorities().stream()
-            .map(GrantedAuthority::getAuthority)
-            .collect(Collectors.toSet());
-    Set<String> expanded = new HashSet<>(have);
-    if (expanded.contains("ROLE_ADMIN")) {
-      expanded.add("ROLE_OPERATOR");
-      expanded.add("ROLE_VIEWER");
-    }
-    if (expanded.contains("ROLE_OPERATOR")) {
-      expanded.add("ROLE_VIEWER");
-    }
-    for (String role : allowed) {
-      if (expanded.contains("ROLE_" + role)) {
-        return;
-      }
-    }
-    HttpStatus status = auth == null
-        || !auth.isAuthenticated()
-        || have.contains("ROLE_ANONYMOUS")
-        ? HttpStatus.UNAUTHORIZED
-        : HttpStatus.FORBIDDEN;
-    if (status == HttpStatus.UNAUTHORIZED) {
-      throw new org.springframework.security.authentication
-          .InsufficientAuthenticationException("Authentication required");
-    }
-    throw new ForbiddenException("Access denied");
   }
 }
