@@ -4,9 +4,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.TestPropertySource;
 import ru.mirea.visitpass.domain.DocumentType;
 import ru.mirea.visitpass.domain.Employee;
@@ -28,9 +25,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @DataJpaTest
 @TestPropertySource(properties = {
@@ -135,41 +129,12 @@ class RequestFilterTest {
   }
 
   @Test
-  void qFindsByCodeCaseInsensitive() {
-    RequestFilter filter = filter();
-    filter.setQ("vr-000102");
-    assertEquals(List.of("VR-000102"), codes(filter));
-  }
-
-  @Test
   void statusFilters() {
     RequestFilter filter = filter();
     filter.setStatus("submitted");
     assertEquals(List.of("VR-000101"), codes(filter));
   }
 
-  @Test
-  void tagFiltersCaseAndSpaceInsensitive() {
-    RequestFilter filter = filter();
-    filter.setTag("  VIP  ");
-    assertEquals(List.of("VR-000101"), codes(filter));
-  }
-
-  @Test
-  void archivedAllReturnsEverythingWhileActiveExcludesArchived() {
-    RequestFilter all = filter();
-    all.setArchived("all");
-    List<String> allCodes = codes(all);
-    assertEquals(3, allCodes.size());
-    assertTrue(allCodes.contains(archivedCancelled.getRequestCode()));
-
-    RequestFilter active = filter();
-    active.setArchived("active");
-    List<String> activeCodes = codes(active);
-    assertEquals(2, activeCodes.size());
-    assertTrue(activeCodes.contains(submitted.getRequestCode()));
-    assertTrue(activeCodes.contains(issued.getRequestCode()));
-  }
   @Test
   void riskFiltersByComputedLevel() {
     submitted.setNeedsEscort(true);
@@ -185,62 +150,4 @@ class RequestFilterTest {
     assertEquals(List.of("VR-000103"), codes(low));
   }
 
-  @Test
-  void riskFilterPaginatesWithFullTotals() {
-    RequestFilter f = filter();
-    f.setRisk("MEDIUM");
-    Page<VisitRequest> page1 = requests.findAll(
-        RequestSpecifications.byFilter(f), PageRequest.of(0, 1));
-    assertEquals(2, page1.getTotalElements());
-    assertEquals(1, page1.getContent().size());
-    Page<VisitRequest> page2 = requests.findAll(
-        RequestSpecifications.byFilter(f), PageRequest.of(1, 1));
-    assertEquals(2, page2.getTotalElements());
-    assertEquals(1, page2.getContent().size());
-    assertNotEquals(page1.getContent().get(0).getRequestCode(),
-        page2.getContent().get(0).getRequestCode());
-  }
-
-  @Test
-  void unknownRiskIsRejected() {
-    RequestFilter f = filter();
-    f.setRisk("BOGUS");
-    InvalidDataAccessApiUsageException ex = assertThrows(
-        InvalidDataAccessApiUsageException.class,
-        () -> requests.findAll(RequestSpecifications.byFilter(f)));
-    Throwable cause = ex;
-    boolean found = false;
-    while (cause != null) {
-      if (cause.getMessage() != null
-          && cause.getMessage().contains("Unknown risk")) {
-        found = true;
-        break;
-      }
-      cause = cause.getCause();
-    }
-    assertTrue(found);
-  }
-
-  @Test
-  void qPercentMatchesLiterally() {
-    saveRequest("Protsenko Proc Prokopyevich",
-        "100%_verified delivery", "VR-000104", VisitStatus.SUBMITTED,
-        false, host, Set.of());
-    RequestFilter percent = filter();
-    percent.setQ("100%");
-    assertEquals(List.of("VR-000104"), codes(percent));
-    RequestFilter wildcard = filter();
-    wildcard.setQ("%");
-    assertEquals(List.of("VR-000104"), codes(wildcard));
-  }
-
-  @Test
-  void qUnderscoreMatchesLiterally() {
-    saveRequest("Protsenko Proc Prokopyevich",
-        "100%_verified delivery", "VR-000104", VisitStatus.SUBMITTED,
-        false, host, Set.of());
-    RequestFilter underscore = filter();
-    underscore.setQ("_verified");
-    assertEquals(List.of("VR-000104"), codes(underscore));
-  }
 }

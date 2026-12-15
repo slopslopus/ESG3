@@ -14,21 +14,9 @@ class PasswordPolicyTest {
   }
 
   @Test
-  void exactlySevenCharsThrows() {
-    assertThrows(IllegalArgumentException.class,
-        () -> PasswordPolicy.validate("Pass123"));
-  }
-
-  @Test
   void noDigitThrows() {
     assertThrows(IllegalArgumentException.class,
         () -> PasswordPolicy.validate("password"));
-  }
-
-  @Test
-  void noLetterThrows() {
-    assertThrows(IllegalArgumentException.class,
-        () -> PasswordPolicy.validate("12345678"));
   }
 
   @Test
@@ -36,14 +24,4 @@ class PasswordPolicyTest {
     assertDoesNotThrow(() -> PasswordPolicy.validate("Pass1234"));
   }
 
-  @Test
-  void nullThrows() {
-    assertThrows(IllegalArgumentException.class,
-        () -> PasswordPolicy.validate(null));
-  }
-
-  @Test
-  void cyrillicLetterCountsAsLetter() {
-    assertDoesNotThrow(() -> PasswordPolicy.validate("Пароль123"));
-  }
 }

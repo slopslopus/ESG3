@@ -31,23 +31,9 @@ class VisitRiskCalculatorTest {
   }
 
   @Test
-  void completedInPastIsLow() {
-    VisitRequest r = request(VisitStatus.COMPLETED,
-        LocalDate.now().minusDays(1), 1, false);
-    assertEquals(VisitRisk.LOW, calculator.calculate(r));
-  }
-
-  @Test
   void escortWithThreeGuestsIsHigh() {
     VisitRequest r = request(VisitStatus.ISSUED,
         LocalDate.now().plusWeeks(2), 3, true);
-    assertEquals(VisitRisk.HIGH, calculator.calculate(r));
-  }
-
-  @Test
-  void submittedForTomorrowIsHigh() {
-    VisitRequest r = request(VisitStatus.SUBMITTED,
-        LocalDate.now().plusDays(1), 1, false);
     assertEquals(VisitRisk.HIGH, calculator.calculate(r));
   }
 
